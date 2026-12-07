@@ -34,9 +34,10 @@ export function EvidenceUploadForm({ disputeId, onUploadSuccess }: EvidenceUploa
       setError(null);
       
       const response = await disputeService.uploadEvidence(disputeId, file);
-      
-      if (onUploadSuccess && response.dispute?.evidenceUrl) {
-        onUploadSuccess(response.dispute.evidenceUrl);
+      const uploadedUrl = response.data?.evidenceUrl || response.dispute?.evidenceUrl;
+
+      if (onUploadSuccess && uploadedUrl) {
+        onUploadSuccess(uploadedUrl);
       }
       
       setFile(null); // Reset form

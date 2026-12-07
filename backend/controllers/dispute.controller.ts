@@ -78,8 +78,15 @@ export const disputeController = {
       if (!req.file) {
         throw new AppError('No file uploaded.', 400, 'NO_FILE');
       }
-      const url = await evidenceService.uploadEvidence(req.params['id'] as string, req.file);
-      return sendSuccess(res, 200, { message: 'Evidence uploaded successfully.', data: { evidenceUrl: url } });
+      const result = await evidenceService.uploadEvidence(req.params['id'] as string, req.file);
+      return sendSuccess(res, 200, {
+        message: 'Evidence uploaded successfully.',
+        data: {
+          evidenceUrl: result.evidenceUrl,
+          sha256Hash: result.sha256Hash,
+          evidenceId: result.evidenceId,
+        },
+      });
     } catch (error) {
       return next(error);
     }

@@ -35,9 +35,33 @@ model Dispute {
   reason      String
   status      DisputeStatus @default(OPEN)
   evidenceUrl String?
+  evidence    Evidence?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
   activities  Activity[]
+}
+
+model Evidence {
+  id            String                 @id @default(uuid())
+  disputeId     String                 @unique
+  dispute       Dispute                @relation(fields: [disputeId], references: [id])
+  fileUrl       String
+  sha256Hash    String
+  fileName      String
+  mimeType      String
+  fileSize      Int
+  createdAt     DateTime               @default(now())
+  verifications EvidenceVerification[]
+}
+
+model EvidenceVerification {
+  id           String              @id @default(uuid())
+  evidenceId   String
+  evidence     Evidence            @relation(fields: [evidenceId], references: [id])
+  expectedHash String
+  actualHash   String
+  outcome      VerificationOutcome
+  checkedAt    DateTime            @default(now())
 }
 
 model Notification {
@@ -71,4 +95,9 @@ enum DisputeStatus {
   WON
   LOST
   ESCALATED
+}
+
+enum VerificationOutcome {
+  VERIFIED
+  MISMATCH
 }
