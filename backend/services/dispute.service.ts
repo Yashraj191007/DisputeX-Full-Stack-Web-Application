@@ -50,19 +50,4 @@ export const disputeService = {
     
     return updated;
   },
-
-  async updateDisputeEvidence(id: string, evidenceUrl: string) {
-    const updated = await prisma.dispute.update({
-      where: { id },
-      data: { evidenceUrl },
-    });
-    
-    await activityService.createActivity(
-      id,
-      'EVIDENCE_UPLOADED',
-      `Evidence uploaded via GCP Storage`
-    );
-    
-    return updated;
-  }
 };

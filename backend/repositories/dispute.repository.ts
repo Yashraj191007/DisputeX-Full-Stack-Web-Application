@@ -53,10 +53,6 @@ export const disputeRepository = {
     return prisma.dispute.update({ where: { id }, data: { status: status as any } });
   },
 
-  async updateEvidenceUrl(id: string, evidenceUrl: string) {
-    return prisma.dispute.update({ where: { id }, data: { evidenceUrl } });
-  },
-
   async countByStatus() {
     return prisma.dispute.groupBy({
       by: ['status'],

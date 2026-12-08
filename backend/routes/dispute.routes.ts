@@ -9,6 +9,7 @@ import {
   getDisputeByIdSchema,
   listDisputesSchema,
 } from '../validators/dispute.validator';
+import { uploadEvidenceSchema } from '../validators/evidence.validator';
 
 const router = Router();
 
@@ -48,6 +49,7 @@ router.get(
 // Evidence upload (uses multer middleware)
 router.post(
   '/:id/evidence',
+  validate(uploadEvidenceSchema),
   uploadService.single('file'),
   disputeController.uploadEvidence
 );

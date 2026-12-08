@@ -1,4 +1,5 @@
 import { v2 as cloudinary } from 'cloudinary';
+import { AppError } from '../interfaces/error.interface';
 
 // Configure Cloudinary with environment variables
 cloudinary.config({
@@ -7,18 +8,28 @@ cloudinary.config({
   api_secret: process.env.CLOUDINARY_API_SECRET,
 });
 
+export interface UploadedAssetResult {
+  url: string;
+  publicId: string;
+  resourceType: 'raw' | 'image' | 'video' | 'auto';
+}
+
 export const storageService = {
   /**
-   * Uploads a file buffer directly to Cloudinary via a stream.
-   * Returns the secure HTTPS URL of the uploaded asset.
+   * Uploads a file buffer directly to Cloudinary via a stream and returns URL + asset metadata.
    */
-  async uploadFile(fileBuffer: Buffer, fileName: string, mimeType: string): Promise<string> {
+  async uploadFileDetailed(
+    fileBuffer: Buffer,
+    fileName: string,
+    mimeType: string
+  ): Promise<UploadedAssetResult> {
+    const resourceType: 'raw' | 'auto' = mimeType === 'application/pdf' ? 'raw' : 'auto';
     return new Promise((resolve, reject) => {
       const uploadStream = cloudinary.uploader.upload_stream(
         {
           folder: 'disputex/evidence',
           public_id: fileName,
-          resource_type: mimeType === 'application/pdf' ? 'raw' : 'auto',
+          resource_type: resourceType,
         },
         (error, result) => {
           if (error) {
@@ -28,12 +39,35 @@ export const storageService = {
           if (!result) {
             return reject(new Error('Cloudinary failed to return a result.'));
           }
-          resolve(result.secure_url);
+          resolve({
+            url: result.secure_url,
+            publicId: result.public_id,
+            resourceType: (result.resource_type as UploadedAssetResult['resourceType']) || resourceType,
+          });
         }
       );
-      
-      // Write the buffer to the stream and end it
+
       uploadStream.end(fileBuffer);
+    });
+  },
+
+  /**
+   * Uploads a file buffer directly to Cloudinary via a stream.
+   * Returns the secure HTTPS URL of the uploaded asset.
+   */
+  async uploadFile(fileBuffer: Buffer, fileName: string, mimeType: string): Promise<string> {
+    const result = await this.uploadFileDetailed(fileBuffer, fileName, mimeType);
+    return result.url;
+  },
+
+  /**
+   * Cleans up a newly uploaded orphan asset ONLY when database persistence fails before acceptance.
+   * Never exposed as a normal evidence deletion path.
+   */
+  async cleanupOrphanUpload(publicId: string, resourceType: string): Promise<void> {
+    if (!publicId) return;
+    await cloudinary.uploader.destroy(publicId, {
+      resource_type: resourceType === 'raw' ? 'raw' : 'image',
     });
   },
 
@@ -44,19 +78,46 @@ export const storageService = {
     if (!url || !url.includes('cloudinary.com') || !url.endsWith('.pdf')) {
       return url;
     }
-    
-    // Extract public_id from Cloudinary URL
+
     const urlParts = url.split('/upload/');
     if (urlParts.length === 2) {
       const pathAfterUpload = urlParts[1];
       const publicId = pathAfterUpload.replace(/^v\d+\//, '');
-      
+
       return cloudinary.utils.private_download_url(publicId, 'pdf', {
         resource_type: 'raw',
         type: 'upload',
-        expires_at: Math.floor(Date.now() / 1000) + 3600 // 1 hour
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
       });
     }
     return url;
-  }
+  },
+
+  /**
+   * Downloads the original untransformed file bytes from storage for SHA-256 integrity verification.
+   */
+  async downloadFileBuffer(url: string): Promise<Buffer> {
+    if (!url) {
+      throw new AppError('Evidence file URL is missing.', 400, 'EVIDENCE_URL_MISSING');
+    }
+
+    const deliveryUrl = this.getSignedDeliveryUrl(url);
+    let response: Response;
+    try {
+      response = await fetch(deliveryUrl);
+    } catch {
+      throw new AppError('Failed to retrieve stored evidence file.', 502, 'EVIDENCE_RETRIEVAL_FAILED');
+    }
+
+    if (!response.ok) {
+      throw new AppError(
+        `Failed to retrieve stored evidence file (HTTP ${response.status}).`,
+        502,
+        'EVIDENCE_RETRIEVAL_FAILED'
+      );
+    }
+
+    const arrayBuffer = await response.arrayBuffer();
+    return Buffer.from(arrayBuffer);
+  },
 };

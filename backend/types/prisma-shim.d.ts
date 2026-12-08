@@ -8,13 +8,17 @@ declare module '@prisma/client' {
     constructor(options?: any);
     $connect(): Promise<void>;
     $disconnect(): Promise<void>;
+    $transaction<T>(fn: (tx: any) => Promise<T>): Promise<T>;
     user: any;
     merchant: any;
     dispute: any;
+    evidence: any;
+    evidenceVerification: any;
     notification: any;
     activity: any;
   }
 
   export type DisputeStatus = 'OPEN' | 'UNDER_REVIEW' | 'WON' | 'LOST' | 'ESCALATED';
   export type Role = 'ADMIN' | 'MERCHANT';
+  export type VerificationOutcome = 'VERIFIED' | 'MISMATCH';
 }
