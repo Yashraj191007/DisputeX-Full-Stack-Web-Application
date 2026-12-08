@@ -146,7 +146,7 @@ export default function DisputeDetailPage() {
             <button 
               disabled={isResolved || !!dispute.hasEvidence}
               className={`inline-flex items-center gap-2 px-6 py-2.5 rounded-lg font-medium transition-colors ${
-                isResolved || !!dispute.hasEvidence 
+                isResolved || !!dispute.hasEvidence
                   ? 'bg-muted text-muted-foreground cursor-not-allowed opacity-90' 
                   : 'bg-[#9b87f5] hover:bg-[#8a74f2] text-white'
               }`}

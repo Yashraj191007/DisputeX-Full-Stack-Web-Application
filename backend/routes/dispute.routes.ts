@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { disputeController } from '../controllers/dispute.controller';
 import { uploadService } from '../storage/upload.service';
-import { authenticate } from '../middleware/auth.middleware';
+import { authenticate, requireRole } from '../middleware/auth.middleware';
 import { validate } from '../middleware/validation.middleware';
 import {
   createDisputeSchema,
@@ -36,6 +36,7 @@ router.get(
 
 router.patch(
   '/:id/status',
+  requireRole(['ADMIN']),
   validate(updateDisputeStatusSchema),
   disputeController.updateDisputeStatus
 );
