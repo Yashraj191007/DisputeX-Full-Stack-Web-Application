@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 
 interface EvidenceUploadFormProps {
   disputeId: string;
-  onUploadSuccess?: (evidenceUrl: string) => void;
+  onUploadSuccess?: (evidenceId: string) => void;
 }
 
 export function EvidenceUploadForm({ disputeId, onUploadSuccess }: EvidenceUploadFormProps) {
@@ -34,10 +34,10 @@ export function EvidenceUploadForm({ disputeId, onUploadSuccess }: EvidenceUploa
       setError(null);
       
       const response = await disputeService.uploadEvidence(disputeId, file);
-      const uploadedUrl = response.data?.evidenceUrl || response.dispute?.evidenceUrl;
+      const uploadedEvidenceId = response.data?.evidenceId;
 
-      if (onUploadSuccess && uploadedUrl) {
-        onUploadSuccess(uploadedUrl);
+      if (onUploadSuccess && uploadedEvidenceId) {
+        onUploadSuccess(uploadedEvidenceId);
       }
       
       setFile(null); // Reset form

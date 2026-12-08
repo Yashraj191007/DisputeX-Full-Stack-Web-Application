@@ -24,7 +24,11 @@ export const disputeRepository = {
   async findById(id: string) {
     return prisma.dispute.findUnique({
       where: { id },
-      include: { merchant: true, activities: { orderBy: { createdAt: 'desc' } } },
+      include: {
+        merchant: true,
+        evidence: { select: { id: true, deliveryType: true, scanStatus: true, createdAt: true } },
+        activities: { orderBy: { createdAt: 'desc' } },
+      },
     });
   },
 
@@ -36,7 +40,10 @@ export const disputeRepository = {
     return prisma.dispute.findMany({
       where,
       orderBy: { createdAt: 'desc' },
-      include: { merchant: true },
+      include: {
+        merchant: true,
+        evidence: { select: { id: true, deliveryType: true, scanStatus: true, createdAt: true } },
+      },
       skip: pagination.skip,
       take: pagination.take,
     });

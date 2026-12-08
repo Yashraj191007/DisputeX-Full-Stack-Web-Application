@@ -3,10 +3,16 @@ import prisma from '../utils/prisma';
 export interface CreateEvidenceInput {
   disputeId: string;
   fileUrl: string;
+  publicId: string;
+  resourceType: string;
+  deliveryType: string;
+  format: string;
   sha256Hash: string;
   fileName: string;
   mimeType: string;
   fileSize: number;
+  scanStatus: string;
+  scannedAt: Date;
 }
 
 export interface CreateVerificationInput {
@@ -39,26 +45,12 @@ export const evidenceRepository = {
     });
   },
 
-  async getEvidenceUrl(disputeId: string): Promise<string | null> {
-    const evidence = await prisma.evidence.findUnique({
-      where: { disputeId },
-      select: { fileUrl: true },
-    });
-    if (evidence?.fileUrl) {
-      return evidence.fileUrl;
-    }
-
-    // Legacy fallback for disputes created before the Evidence table existed
-    const dispute = await prisma.dispute.findUnique({
-      where: { id: disputeId },
-      select: { evidenceUrl: true },
-    });
-    return dispute?.evidenceUrl ?? null;
-  },
-
   async hasEvidence(disputeId: string): Promise<boolean> {
-    const url = await this.getEvidenceUrl(disputeId);
-    return !!url;
+    const [evidence, dispute] = await Promise.all([
+      prisma.evidence.findUnique({ where: { disputeId }, select: { id: true } }),
+      prisma.dispute.findUnique({ where: { id: disputeId }, select: { evidenceUrl: true } }),
+    ]);
+    return Boolean(evidence || dispute?.evidenceUrl);
   },
 
   /**

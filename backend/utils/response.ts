@@ -40,6 +40,25 @@ export const sendError = (
   });
 };
 
+/**
+ * Strips raw evidenceUrl from dispute payloads so permanent/public Cloudinary URLs
+ * are never exposed outside the authorized short-lived signed-URL endpoint.
+ */
+export const sanitizeDisputeForResponse = <T extends Record<string, any>>(dispute: T) => {
+  const { evidenceUrl, evidence, ...rest } = dispute;
+  const hasPrivateEvidence = Boolean(evidence && evidence.deliveryType === 'private');
+  const isLegacyEvidence = Boolean((!evidence && evidenceUrl) || (evidence && evidence.deliveryType !== 'private'));
+  const hasEvidence = Boolean(evidence || evidenceUrl);
+
+  return {
+    ...rest,
+    hasEvidence,
+    evidenceId: evidence?.id ?? null,
+    isLegacyEvidence,
+    hasPrivateEvidence,
+  };
+};
+
 export const sendPaginated = (
   res: Response,
   data: unknown[],

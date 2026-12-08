@@ -43,13 +43,17 @@ test(
         );
       `);
 
-      // Apply the exact Task 1 migration SQL into the isolated test schema
-      const migrationPath = path.resolve(
+      // Apply both Task 1 and Task 2 additive migrations into the isolated test schema
+      const task1MigrationPath = path.resolve(
         __dirname,
         '../prisma/migrations/20261207000000_immutable_evidence/migration.sql'
       );
-      const migrationSql = fs.readFileSync(migrationPath, 'utf8');
-      await client.query(migrationSql);
+      const task2MigrationPath = path.resolve(
+        __dirname,
+        '../prisma/migrations/20261208000000_private_evidence/migration.sql'
+      );
+      await client.query(fs.readFileSync(task1MigrationPath, 'utf8'));
+      await client.query(fs.readFileSync(task2MigrationPath, 'utf8'));
 
       const disputeId = randomUUID();
       const evidenceId = randomUUID();
@@ -120,6 +124,9 @@ test(
               return res.rows[0] ?? null;
             },
           } as any,
+          userRepo: {
+            findById: async () => null,
+          } as any,
           evidenceRepo: {
             findByDisputeId: async (id: string) => {
               const res = await client.query(`SELECT * FROM "Evidence" WHERE "disputeId" = $1`, [id]);
@@ -154,6 +161,9 @@ test(
           storageSvc: {
             downloadFileBuffer: async () => currentBytes,
           } as any,
+          malwareScanner: {
+            scan: async () => ({ clean: true, engine: 'mock-scanner', scannedAt: new Date() }),
+          },
         });
 
         // 1. Unchanged bytes -> VERIFIED

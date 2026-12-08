@@ -9,6 +9,8 @@ export const BACKEND_CONSTANTS = {
   MAX_PAGE_SIZE: 100,
   /** Max evidence file size in bytes (5 MB) */
   MAX_FILE_SIZE_BYTES: 5 * 1024 * 1024,
+  /** Short-lived signed URL expiration in seconds (5 minutes) */
+  SIGNED_URL_TTL_SECONDS: 300,
   /** Allowed MIME types for evidence upload */
   ALLOWED_MIME_TYPES: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
   /** Number of days before a dispute auto-escalates */

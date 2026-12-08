@@ -46,10 +46,16 @@ model Evidence {
   disputeId     String                 @unique
   dispute       Dispute                @relation(fields: [disputeId], references: [id])
   fileUrl       String
+  publicId      String?
+  resourceType  String?
+  deliveryType  String                 @default("upload")
+  format        String?
   sha256Hash    String
   fileName      String
   mimeType      String
   fileSize      Int
+  scanStatus    String                 @default("CLEAN")
+  scannedAt     DateTime?
   createdAt     DateTime               @default(now())
   verifications EvidenceVerification[]
 }

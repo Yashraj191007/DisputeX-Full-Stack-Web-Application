@@ -52,7 +52,7 @@ export default function AdminDisputesPage() {
         (d.merchant?.name || "").toLowerCase().includes(q) ||
         (d.merchant?.contactEmail || "").toLowerCase().includes(q) ||
         (d.reason || "").toLowerCase().includes(q) ||
-        (d.evidenceUrl || "").toLowerCase().includes(q) ||
+        (d.evidenceId || "").toLowerCase().includes(q) ||
         d.status.toLowerCase().includes(q) ||
         `${d.currency} ${d.amount}`.toLowerCase().includes(q);
       if (!matchesSearch) return false;

@@ -2,9 +2,12 @@ import { createHash } from 'crypto';
 import prisma from '../utils/prisma';
 import { evidenceRepository } from '../repositories/evidence.repository';
 import { disputeRepository } from '../repositories/dispute.repository';
+import { userRepository } from '../repositories/user.repository';
 import { activityService } from './activity.service';
 import { storageService } from '../storage/storage.service';
+import { malwareScannerService, MalwareScanner } from './malware-scanner.service';
 import { validateEvidenceFile } from '../validators/evidence.validator';
+import { authorizeDisputeAccess, AuthUser } from '../middleware/auth.middleware';
 import { AppError } from '../interfaces/error.interface';
 
 export type UploadedFile = {
@@ -15,9 +18,29 @@ export type UploadedFile = {
 };
 
 export interface EvidenceUploadResult {
-  evidenceUrl: string;
-  sha256Hash: string;
+  hasEvidence: boolean;
   evidenceId: string;
+  sha256Hash: string;
+  deliveryType: string;
+  scanStatus: string;
+}
+
+export interface SignedEvidenceAccessResult {
+  hasEvidence: boolean;
+  isLegacy: boolean;
+  evidenceId?: string | null;
+  evidenceUrl: string | null;
+  expiresAt: string | null;
+  ttlSeconds?: number;
+  sha256Hash?: string | null;
+  fileName?: string | null;
+  mimeType?: string | null;
+  fileSize?: number | null;
+  scanStatus?: string | null;
+  scannedAt?: Date | null;
+  createdAt?: Date | null;
+  latestVerification?: any;
+  message?: string;
 }
 
 export interface EvidenceVerificationResult {
@@ -28,7 +51,6 @@ export interface EvidenceVerificationResult {
   expectedHash?: string;
   actualHash?: string;
   checkedAt?: Date;
-  evidenceUrl?: string;
   message: string;
 }
 
@@ -36,8 +58,10 @@ export interface EvidenceServiceDeps {
   prismaClient: typeof prisma;
   evidenceRepo: typeof evidenceRepository;
   disputeRepo: typeof disputeRepository;
+  userRepo: Pick<typeof userRepository, 'findById'>;
   activitySvc: typeof activityService;
   storageSvc: typeof storageService;
+  malwareScanner: MalwareScanner;
 }
 
 export function computeSha256(buffer: Buffer): string {
@@ -47,18 +71,27 @@ export function computeSha256(buffer: Buffer): string {
 export function createEvidenceService(deps: EvidenceServiceDeps) {
   return {
     /**
-     * Computes SHA-256 from original uploaded bytes, uploads to Cloudinary,
-     * and atomically persists the immutable Evidence record + Dispute compatibility URL.
+     * Authorizes user, validates file magic bytes & size, scans for malware,
+     * computes SHA-256, uploads as Cloudinary `private`, and persists immutable Evidence.
+     * Never returns a permanent Cloudinary URL.
      */
-    async uploadEvidence(disputeId: string, file: UploadedFile): Promise<EvidenceUploadResult> {
-      const fileError = validateEvidenceFile(file);
-      if (fileError) {
-        throw new AppError(fileError, 400, 'INVALID_FILE');
-      }
-
+    async uploadEvidence(
+      disputeId: string,
+      file: UploadedFile,
+      actor?: AuthUser
+    ): Promise<EvidenceUploadResult> {
       const dispute = await deps.disputeRepo.findById(disputeId);
       if (!dispute) {
         throw new AppError('Dispute not found.', 404, 'DISPUTE_NOT_FOUND');
+      }
+
+      if (actor) {
+        await authorizeDisputeAccess(actor, dispute, deps.userRepo);
+      }
+
+      const fileError = validateEvidenceFile(file);
+      if (fileError) {
+        throw new AppError(fileError, 400, 'INVALID_FILE');
       }
 
       const existingEvidence = await deps.evidenceRepo.findByDisputeId(disputeId);
@@ -67,6 +100,16 @@ export function createEvidenceService(deps: EvidenceServiceDeps) {
           'Evidence has already been uploaded for this dispute and cannot be altered.',
           403,
           'EVIDENCE_ALREADY_EXISTS'
+        );
+      }
+
+      // Scan original bytes BEFORE Cloudinary upload or DB persistence
+      const scanResult = await deps.malwareScanner.scan(file.buffer, file.originalname);
+      if (!scanResult.clean) {
+        throw new AppError(
+          `Upload rejected: malware detected (${scanResult.threat || 'unknown threat'}).`,
+          422,
+          'MALWARE_DETECTED'
         );
       }
 
@@ -86,10 +129,16 @@ export function createEvidenceService(deps: EvidenceServiceDeps) {
             {
               disputeId,
               fileUrl: uploaded.url,
+              publicId: uploaded.publicId,
+              resourceType: uploaded.resourceType,
+              deliveryType: uploaded.deliveryType,
+              format: uploaded.format,
               sha256Hash,
               fileName: file.originalname,
               mimeType: file.mimetype,
               fileSize: file.size,
+              scanStatus: 'CLEAN',
+              scannedAt: scanResult.scannedAt,
             },
             tx
           );
@@ -103,7 +152,7 @@ export function createEvidenceService(deps: EvidenceServiceDeps) {
             data: {
               disputeId,
               action: 'EVIDENCE_UPLOADED',
-              description: `Immutable evidence "${file.originalname}" uploaded (SHA-256: ${sha256Hash}).`,
+              description: `Private immutable evidence "${file.originalname}" uploaded (SHA-256: ${sha256Hash}).`,
             },
           });
 
@@ -111,14 +160,19 @@ export function createEvidenceService(deps: EvidenceServiceDeps) {
         });
 
         return {
-          evidenceUrl: uploaded.url,
-          sha256Hash,
+          hasEvidence: true,
           evidenceId: evidence.id,
+          sha256Hash,
+          deliveryType: uploaded.deliveryType,
+          scanStatus: 'CLEAN',
         };
       } catch (error: any) {
-        // Clean up the newly uploaded orphan asset if DB persistence failed
         try {
-          await deps.storageSvc.cleanupOrphanUpload(uploaded.publicId, uploaded.resourceType);
+          await deps.storageSvc.cleanupOrphanUpload(
+            uploaded.publicId,
+            uploaded.resourceType,
+            uploaded.deliveryType
+          );
         } catch {
           // Do not mask the primary persistence error
         }
@@ -136,13 +190,101 @@ export function createEvidenceService(deps: EvidenceServiceDeps) {
     },
 
     /**
-     * Re-downloads the stored evidence bytes, recomputes SHA-256, compares against
-     * the immutable Evidence.sha256Hash, and records an append-only EvidenceVerification row.
+     * Authorizes the caller for the specific dispute and returns a short-lived signed URL
+     * for private evidence. Never returns legacy public URLs.
      */
-    async verifyEvidenceIntegrity(disputeId: string): Promise<EvidenceVerificationResult> {
+    async getSignedEvidenceAccess(
+      disputeId: string,
+      actor: AuthUser
+    ): Promise<SignedEvidenceAccessResult> {
       const dispute = await deps.disputeRepo.findById(disputeId);
       if (!dispute) {
         throw new AppError('Dispute not found.', 404, 'DISPUTE_NOT_FOUND');
+      }
+
+      await authorizeDisputeAccess(actor, dispute, deps.userRepo);
+
+      const evidence = await deps.evidenceRepo.findByDisputeId(disputeId);
+      if (!evidence) {
+        if (dispute.evidenceUrl) {
+          return {
+            hasEvidence: true,
+            isLegacy: true,
+            evidenceId: null,
+            evidenceUrl: null,
+            expiresAt: null,
+            message:
+              'Legacy evidence is unavailable through private signed delivery and requires secure migration.',
+          };
+        }
+        return {
+          hasEvidence: false,
+          isLegacy: false,
+          evidenceId: null,
+          evidenceUrl: null,
+          expiresAt: null,
+        };
+      }
+
+      if (evidence.deliveryType !== 'private' || !evidence.publicId) {
+        return {
+          hasEvidence: true,
+          isLegacy: true,
+          evidenceId: evidence.id,
+          evidenceUrl: null,
+          expiresAt: null,
+          sha256Hash: evidence.sha256Hash,
+          fileName: evidence.fileName,
+          mimeType: evidence.mimeType,
+          fileSize: evidence.fileSize,
+          createdAt: evidence.createdAt,
+          latestVerification: evidence.verifications?.[0] ?? null,
+          message:
+            'Legacy non-private evidence cannot be served through private signed delivery and requires migration.',
+        };
+      }
+
+      const signed = deps.storageSvc.getSignedDeliveryUrlFromMetadata({
+        publicId: evidence.publicId,
+        resourceType: evidence.resourceType || (evidence.mimeType === 'application/pdf' ? 'raw' : 'image'),
+        deliveryType: evidence.deliveryType,
+        format: evidence.format,
+        mimeType: evidence.mimeType,
+      });
+
+      return {
+        hasEvidence: true,
+        isLegacy: false,
+        evidenceId: evidence.id,
+        evidenceUrl: signed.signedUrl,
+        expiresAt: signed.expiresAt,
+        ttlSeconds: signed.ttlSeconds,
+        sha256Hash: evidence.sha256Hash,
+        fileName: evidence.fileName,
+        mimeType: evidence.mimeType,
+        fileSize: evidence.fileSize,
+        scanStatus: evidence.scanStatus,
+        scannedAt: evidence.scannedAt,
+        createdAt: evidence.createdAt,
+        latestVerification: evidence.verifications?.[0] ?? null,
+      };
+    },
+
+    /**
+     * Re-downloads the stored evidence bytes (via signed private URL when private),
+     * recomputes SHA-256, compares against Evidence.sha256Hash, and records EvidenceVerification.
+     */
+    async verifyEvidenceIntegrity(
+      disputeId: string,
+      actor?: AuthUser
+    ): Promise<EvidenceVerificationResult> {
+      const dispute = await deps.disputeRepo.findById(disputeId);
+      if (!dispute) {
+        throw new AppError('Dispute not found.', 404, 'DISPUTE_NOT_FOUND');
+      }
+
+      if (actor) {
+        await authorizeDisputeAccess(actor, dispute, deps.userRepo);
       }
 
       const evidence = await deps.evidenceRepo.findByDisputeId(disputeId);
@@ -152,7 +294,6 @@ export function createEvidenceService(deps: EvidenceServiceDeps) {
             status: 'UNVERIFIED_LEGACY',
             verified: false,
             disputeId,
-            evidenceUrl: dispute.evidenceUrl,
             message:
               'Legacy evidence exists without an original SHA-256 hash and cannot be verified.',
           };
@@ -160,7 +301,7 @@ export function createEvidenceService(deps: EvidenceServiceDeps) {
         throw new AppError('No evidence found for this dispute.', 404, 'EVIDENCE_NOT_FOUND');
       }
 
-      const fileBuffer = await deps.storageSvc.downloadFileBuffer(evidence.fileUrl);
+      const fileBuffer = await deps.storageSvc.downloadFileBuffer(evidence);
       const actualHash = computeSha256(fileBuffer);
       const isMatch = actualHash === evidence.sha256Hash;
       const outcome: 'VERIFIED' | 'MISMATCH' = isMatch ? 'VERIFIED' : 'MISMATCH';
@@ -194,18 +335,6 @@ export function createEvidenceService(deps: EvidenceServiceDeps) {
       };
     },
 
-    /** Returns the current evidence URL for a dispute, or null */
-    async getEvidenceUrl(disputeId: string): Promise<string | null> {
-      const url = await deps.evidenceRepo.getEvidenceUrl(disputeId);
-      if (!url) return null;
-      return deps.storageSvc.getSignedDeliveryUrl(url);
-    },
-
-    /** Returns evidence metadata and latest verification status for a dispute */
-    async getEvidenceMetadata(disputeId: string) {
-      return deps.evidenceRepo.findByDisputeId(disputeId);
-    },
-
     /** Returns true if evidence has been submitted for a dispute */
     async hasEvidence(disputeId: string): Promise<boolean> {
       return deps.evidenceRepo.hasEvidence(disputeId);
@@ -217,6 +346,8 @@ export const evidenceService = createEvidenceService({
   prismaClient: prisma,
   evidenceRepo: evidenceRepository,
   disputeRepo: disputeRepository,
+  userRepo: userRepository,
   activitySvc: activityService,
   storageSvc: storageService,
+  malwareScanner: malwareScannerService,
 });

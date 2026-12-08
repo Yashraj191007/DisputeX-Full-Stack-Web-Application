@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { DisputeStatus } from '@prisma/client';
 import prisma from '../utils/prisma';
-import { sendSuccess } from '../utils/response';
+import { sendSuccess, sanitizeDisputeForResponse } from '../utils/response';
 import { parsePagination } from '../interfaces/request.interface';
 
 export const getAdminStats = async (req: Request, res: Response, next: NextFunction) => {
@@ -77,7 +77,7 @@ export const getAdminStats = async (req: Request, res: Response, next: NextFunct
             total: totalMerchants,
           },
         },
-        recentDisputes,
+        recentDisputes: recentDisputes.map((d: any) => sanitizeDisputeForResponse(d)),
         recentActivities,
         casesByDay,
       },
@@ -126,14 +126,17 @@ export const getAllDisputesAdmin = async (req: Request, res: Response, next: Nex
         skip,
         take: limit,
         orderBy: { createdAt: 'desc' },
-        include: { merchant: true },
+        include: {
+          merchant: true,
+          evidence: { select: { id: true, deliveryType: true, scanStatus: true, createdAt: true } },
+        },
       }),
       prisma.dispute.count({ where }),
     ]);
 
     return res.status(200).json({
       status: 'success',
-      data: disputes,
+      data: disputes.map((d: any) => sanitizeDisputeForResponse(d)),
       meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
     });
   } catch (error) {
@@ -248,7 +251,7 @@ export const globalSearchAdmin = async (req: Request, res: Response, next: NextF
     return res.status(200).json({
       status: 'success',
       data: {
-        disputes,
+        disputes: disputes.map((d: any) => sanitizeDisputeForResponse(d)),
         merchants,
         activities,
         notifications

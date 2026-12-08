@@ -7,7 +7,10 @@ export interface Dispute {
   currency: string;
   reason: string;
   status: 'OPEN' | 'UNDER_REVIEW' | 'WON' | 'LOST' | 'ESCALATED';
-  evidenceUrl: string | null;
+  hasEvidence?: boolean;
+  evidenceId?: string | null;
+  isLegacyEvidence?: boolean;
+  hasPrivateEvidence?: boolean;
   createdAt: string;
   updatedAt: string;
   merchant?: {
