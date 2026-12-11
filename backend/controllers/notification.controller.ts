@@ -3,6 +3,7 @@ import { notificationService } from '../services/notification.service';
 import { notificationRepository } from '../repositories/notification.repository';
 import { sendSuccess } from '../utils/response';
 import { AppError } from '../interfaces/error.interface';
+import { parsePagination } from '../interfaces/request.interface';
 
 export const getNotifications = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -20,7 +21,8 @@ export const getNotifications = async (req: Request, res: Response, next: NextFu
     const isReadBool =
       isReadStr === 'true' ? true : isReadStr === 'false' ? false : undefined;
 
-    const notifications = await notificationRepository.findByMerchant(merchantId, isReadBool);
+    const { skip, take } = { skip: parsePagination(req.query).skip, take: parsePagination(req.query).limit };
+    const notifications = await notificationRepository.findByMerchant(merchantId, isReadBool, { skip, take });
     const unreadCount = await notificationRepository.countUnread(merchantId);
 
     return sendSuccess(res, 200, {

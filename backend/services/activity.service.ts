@@ -1,8 +1,14 @@
 import prisma from '../utils/prisma';
+import { BACKEND_CONSTANTS } from '../utils/constants';
 
 export const activityService = {
-  createActivity: async (disputeId: string, action: string, description: string) => {
-    return await prisma.activity.create({
+  createActivity: async (
+    disputeId: string,
+    action: string,
+    description: string,
+    tx: Pick<typeof prisma, 'activity'> = prisma
+  ) => {
+    return await tx.activity.create({
       data: {
         disputeId,
         action,
@@ -11,7 +17,10 @@ export const activityService = {
     });
   },
 
-  getActivitiesByDispute: async (disputeId: string) => {
+  getActivitiesByDispute: async (
+    disputeId: string,
+    limit: number = BACKEND_CONSTANTS.MAX_PAGE_SIZE
+  ) => {
     return await prisma.activity.findMany({
       where: {
         disputeId,
@@ -19,6 +28,7 @@ export const activityService = {
       orderBy: {
         createdAt: 'desc',
       },
+      take: limit,
     });
   },
 };
