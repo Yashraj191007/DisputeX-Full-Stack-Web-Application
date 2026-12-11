@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import prisma from '../utils/prisma';
-import { sendSuccess } from '../utils/response';
+import { sendSuccess, sanitizeDisputeForResponse } from '../utils/response';
 import { AppError } from '../interfaces/error.interface';
 import { parsePagination } from '../interfaces/request.interface';
 
@@ -44,14 +44,25 @@ export const getMerchantById = async (req: Request, res: Response, next: NextFun
     const merchant = await prisma.merchant.findUnique({
       where: { id: req.params.id as string },
       include: {
-        disputes: { orderBy: { createdAt: 'desc' }, take: 10 },
+        disputes: {
+          orderBy: { createdAt: 'desc' },
+          take: 10,
+          include: {
+            evidence: { select: { id: true, deliveryType: true, scanStatus: true, createdAt: true } },
+          },
+        },
         _count: { select: { disputes: true, notifications: true } },
       },
     });
 
     if (!merchant) throw new AppError('Merchant not found.', 404, 'MERCHANT_NOT_FOUND');
 
-    return sendSuccess(res, 200, { data: { merchant } });
+    const sanitizedMerchant = {
+      ...merchant,
+      disputes: merchant.disputes?.map((d: any) => sanitizeDisputeForResponse(d)) ?? [],
+    };
+
+    return sendSuccess(res, 200, { data: { merchant: sanitizedMerchant } });
   } catch (error) {
     return next(error);
   }

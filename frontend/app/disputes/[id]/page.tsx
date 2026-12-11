@@ -52,8 +52,17 @@ export default function DisputeDetailPage() {
     
     try {
       const response = await disputeService.uploadEvidence(id, file);
-      if (response.data && response.data.evidenceUrl) {
-        setDispute(prev => prev ? { ...prev, evidenceUrl: response.data.evidenceUrl } : null);
+      if (response.data && response.data.hasEvidence) {
+        setDispute(prev =>
+          prev
+            ? {
+                ...prev,
+                hasEvidence: true,
+                evidenceId: response.data.evidenceId ?? prev.evidenceId,
+                isLegacyEvidence: false,
+              }
+            : null
+        );
         // Refresh activities
         const activitiesData = await disputeService.getDisputeActivities(id);
         setActivities(activitiesData.data.activities || []);
@@ -135,15 +144,15 @@ export default function DisputeDetailPage() {
             </div>
             
             <button 
-              disabled={isResolved || !!dispute.evidenceUrl}
+              disabled={isResolved || !!dispute.hasEvidence}
               className={`inline-flex items-center gap-2 px-6 py-2.5 rounded-lg font-medium transition-colors ${
-                isResolved || !!dispute.evidenceUrl 
+                isResolved || !!dispute.hasEvidence
                   ? 'bg-muted text-muted-foreground cursor-not-allowed opacity-90' 
                   : 'bg-[#9b87f5] hover:bg-[#8a74f2] text-white'
               }`}
             >
               <Send className="h-4 w-4" />
-              {dispute.evidenceUrl ? 'Response submitted' : 'Submit response'}
+              {dispute.hasEvidence ? 'Response submitted' : 'Submit response'}
             </button>
           </div>
         </div>
@@ -175,7 +184,7 @@ export default function DisputeDetailPage() {
                 Uploads are immutable once saved. A cryptographic hash is generated for each file. Max size: 5MB.
               </p>
 
-              {dispute.evidenceUrl ? (
+              {dispute.hasEvidence ? (
                  <div className="bg-green-50/50 dark:bg-green-950/20 border border-green-200 dark:border-green-900 rounded-lg p-4 flex items-center gap-3 text-green-700 dark:text-green-400">
                     <CheckCircle2 className="h-5 w-5" />
                     <span className="text-sm font-medium">Evidence already submitted for this dispute.</span>
@@ -219,32 +228,43 @@ export default function DisputeDetailPage() {
             {/* History Card */}
             <div className="bg-card rounded-xl border border-border shadow-sm p-6 min-h-[200px] flex flex-col">
               <h3 className="font-bold text-foreground mb-1">Immutable evidence history</h3>
-              <p className="text-sm text-muted-foreground mb-6">{dispute.evidenceUrl ? '1' : '0'} file(s) attached</p>
+              <p className="text-sm text-muted-foreground mb-6">{dispute.hasEvidence ? '1' : '0'} file(s) attached</p>
               
               <div className="flex-1 flex flex-col items-center justify-center text-sm text-muted-foreground/60">
-                {dispute.evidenceUrl ? (
+                {dispute.hasEvidence ? (
                   <div className="w-full flex items-center p-3 rounded-lg border border-border bg-muted/30 gap-3">
                     <div className="p-2 bg-blue-100 dark:bg-blue-900 rounded-md text-blue-600 dark:text-blue-300">
                       <FileText className="h-5 w-5" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-foreground truncate">evidence_file</p>
-                      <p className="text-xs text-muted-foreground">Uploaded securely to Cloudinary</p>
+                      <p className="text-sm font-medium text-foreground truncate">
+                        {dispute.isLegacyEvidence ? 'legacy_evidence (unavailable)' : 'private_evidence_file'}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {dispute.isLegacyEvidence
+                          ? 'Legacy evidence requires secure migration before signed access.'
+                          : 'Stored privately in Cloudinary (short-lived signed access)'}
+                      </p>
                     </div>
                     <button 
+                      disabled={dispute.isLegacyEvidence}
                       onClick={async () => {
                         try {
                           const res = await disputeService.getEvidenceUrl(dispute.id);
                           if (res.data?.evidenceUrl) {
-                            window.open(res.data.evidenceUrl, '_blank');
+                            window.open(res.data.evidenceUrl, '_blank', 'noopener,noreferrer');
                           }
                         } catch (e) {
                           console.error('Failed to view evidence', e);
                         }
                       }}
-                      className="text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 text-sm font-medium text-left"
+                      className={`text-sm font-medium text-left ${
+                        dispute.isLegacyEvidence
+                          ? 'text-muted-foreground cursor-not-allowed'
+                          : 'text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300'
+                      }`}
                     >
-                      View
+                      {dispute.isLegacyEvidence ? 'Unavailable' : 'View'}
                     </button>
                   </div>
                 ) : (

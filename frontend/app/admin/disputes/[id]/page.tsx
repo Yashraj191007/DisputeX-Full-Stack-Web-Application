@@ -162,26 +162,45 @@ export default function AdminDisputeDetailPage() {
             {/* History Card */}
             <div className="bg-card rounded-xl border border-border shadow-sm p-6 min-h-[200px] flex flex-col col-span-1 lg:col-span-2">
               <h3 className="font-bold text-foreground mb-1">Evidence</h3>
-              <p className="text-sm text-muted-foreground mb-6">{dispute.evidenceUrl ? '1' : '0'} file(s) attached by merchant</p>
+              <p className="text-sm text-muted-foreground mb-6">{dispute.hasEvidence ? '1' : '0'} file(s) attached by merchant</p>
               
               <div className="flex-1 flex flex-col items-start justify-center text-sm text-muted-foreground/60 w-full">
-                {dispute.evidenceUrl ? (
+                {dispute.hasEvidence ? (
                   <div className="w-full flex items-center p-4 rounded-lg border border-border bg-muted/30 gap-4">
                     <div className="p-3 bg-blue-100 dark:bg-blue-900 rounded-md text-blue-600 dark:text-blue-300">
                       <FileText className="h-6 w-6" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-base font-medium text-foreground truncate">evidence_file</p>
-                      <p className="text-sm text-muted-foreground mt-1">Uploaded securely via GCP Storage</p>
+                      <p className="text-base font-medium text-foreground truncate">
+                        {dispute.isLegacyEvidence ? 'Legacy evidence (migration required)' : 'Private evidence file'}
+                      </p>
+                      <p className="text-sm text-muted-foreground mt-1">
+                        {dispute.isLegacyEvidence
+                          ? 'Uploaded before private signed delivery; unavailable via signed URL.'
+                          : 'Stored privately in Cloudinary (short-lived signed access)'}
+                      </p>
                     </div>
-                    <a 
-                      href={dispute.evidenceUrl} 
-                      target="_blank" 
-                      rel="noreferrer"
-                      className="inline-flex items-center justify-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors"
+                    <button
+                      type="button"
+                      disabled={dispute.isLegacyEvidence}
+                      onClick={async () => {
+                        try {
+                          const res = await disputeService.getEvidenceUrl(dispute.id);
+                          if (res.data?.evidenceUrl) {
+                            window.open(res.data.evidenceUrl, '_blank', 'noopener,noreferrer');
+                          }
+                        } catch (e) {
+                          console.error('Failed to fetch signed evidence URL', e);
+                        }
+                      }}
+                      className={`inline-flex items-center justify-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white transition-colors ${
+                        dispute.isLegacyEvidence
+                          ? 'bg-muted text-muted-foreground cursor-not-allowed'
+                          : 'bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500'
+                      }`}
                     >
-                      View File
-                    </a>
+                      {dispute.isLegacyEvidence ? 'Unavailable' : 'View File'}
+                    </button>
                   </div>
                 ) : (
                   <div className="text-center w-full py-8">

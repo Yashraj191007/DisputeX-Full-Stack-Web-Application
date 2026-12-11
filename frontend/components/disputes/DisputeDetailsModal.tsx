@@ -39,8 +39,8 @@ export function DisputeDetailsModal({ dispute, isOpen, onClose, onUpdate }: Disp
     }
   };
 
-  const handleEvidenceUploaded = (evidenceUrl: string) => {
-    onUpdate({ ...dispute, evidenceUrl });
+  const handleEvidenceUploaded = (evidenceId: string) => {
+    onUpdate({ ...dispute, hasEvidence: true, evidenceId, isLegacyEvidence: false });
   };
 
   const getStatusBadgeVariant = (status: string) => {
@@ -95,16 +95,30 @@ export function DisputeDetailsModal({ dispute, isOpen, onClose, onUpdate }: Disp
           <div className="space-y-4">
             <div>
               <h4 className="text-sm font-medium text-slate-500">Evidence</h4>
-              {dispute.evidenceUrl ? (
+              {dispute.hasEvidence ? (
                 <div className="mt-1">
-                  <a 
-                    href={dispute.evidenceUrl} 
-                    target="_blank" 
-                    rel="noreferrer"
-                    className="text-blue-500 hover:underline text-sm flex items-center gap-2"
-                  >
-                    View Uploaded Evidence
-                  </a>
+                  {dispute.isLegacyEvidence ? (
+                    <p className="text-sm text-amber-600 dark:text-amber-400">
+                      Legacy evidence is unavailable via signed delivery and requires secure migration.
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await disputeService.getEvidenceUrl(dispute.id);
+                          if (res.data?.evidenceUrl) {
+                            window.open(res.data.evidenceUrl, '_blank', 'noopener,noreferrer');
+                          }
+                        } catch (err) {
+                          console.error('Failed to fetch signed evidence URL', err);
+                        }
+                      }}
+                      className="text-blue-500 hover:underline text-sm flex items-center gap-2"
+                    >
+                      View Uploaded Evidence
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="mt-1">

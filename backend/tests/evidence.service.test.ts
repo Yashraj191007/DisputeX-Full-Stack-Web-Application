@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createEvidenceService, computeSha256 } from '../services/evidence.service';
 
-function makeFile(content: string, originalname = 'receipt.pdf', mimetype = 'application/pdf') {
-  const buffer = Buffer.from(content, 'utf8');
+function makePdfFile(content: string, originalname = 'receipt.pdf', mimetype = 'application/pdf') {
+  const buffer = Buffer.from(`%PDF-1.4\n${content}`, 'utf8');
   return {
     buffer,
     originalname,
@@ -18,12 +18,13 @@ function createMockDeps(overrides: Partial<Parameters<typeof createEvidenceServi
   const storedDisputes = new Map<string, any>();
   const verifications: any[] = [];
   const activities: any[] = [];
-  const orphanCleanups: Array<{ publicId: string; resourceType: string }> = [];
+  const orphanCleanups: Array<{ publicId: string; resourceType: string; deliveryType?: string }> = [];
 
   const disputeId = '11111111-1111-4111-8111-111111111111';
   storedDisputes.set(disputeId, {
     id: disputeId,
     merchantId: '22222222-2222-4222-8222-222222222222',
+    merchant: { id: '22222222-2222-4222-8222-222222222222', contactEmail: 'owner@merchant.test' },
     status: 'OPEN',
     evidenceUrl: null,
   });
@@ -66,7 +67,6 @@ function createMockDeps(overrides: Partial<Parameters<typeof createEvidenceServi
     evidenceRepo: {
       create: async (data: any, tx: any) => tx.evidence.create({ data }),
       findByDisputeId: async (id: string) => storedEvidence.get(id) ?? null,
-      getEvidenceUrl: async (id: string) => storedEvidence.get(id)?.fileUrl ?? storedDisputes.get(id)?.evidenceUrl ?? null,
       hasEvidence: async (id: string) => Boolean(storedEvidence.get(id) || storedDisputes.get(id)?.evidenceUrl),
       createVerification: async (data: any) => {
         const row = { id: `ver-${verifications.length + 1}`, checkedAt: new Date(), ...data };
@@ -77,6 +77,12 @@ function createMockDeps(overrides: Partial<Parameters<typeof createEvidenceServi
     disputeRepo: {
       findById: async (id: string) => storedDisputes.get(id) ?? null,
     } as any,
+    userRepo: {
+      findById: async (userId: string) =>
+        userId === 'owner-user'
+          ? { id: 'owner-user', email: 'owner@merchant.test', role: 'MERCHANT' }
+          : { id: userId, email: 'other@merchant.test', role: 'MERCHANT' },
+    } as any,
     activitySvc: {
       createActivity: async (dId: string, action: string, description: string) => {
         const row = { id: `act-${activities.length + 1}`, disputeId: dId, action, description, createdAt: new Date() };
@@ -86,36 +92,51 @@ function createMockDeps(overrides: Partial<Parameters<typeof createEvidenceServi
     } as any,
     storageSvc: {
       uploadFileDetailed: async () => ({
-        url: 'https://res.cloudinary.com/demo/raw/upload/v1/disputex/evidence/receipt.pdf',
+        url: 'cloudinary://authenticated/raw/disputex/evidence/receipt.pdf',
         publicId: 'disputex/evidence/receipt.pdf',
         resourceType: 'raw',
+        deliveryType: 'authenticated',
+        format: 'pdf',
       }),
-      cleanupOrphanUpload: async (publicId: string, resourceType: string) => {
-        orphanCleanups.push({ publicId, resourceType });
+      cleanupOrphanUpload: async (publicId: string, resourceType: string, deliveryType?: string) => {
+        orphanCleanups.push({ publicId, resourceType, deliveryType });
       },
+      getSignedDeliveryUrlFromMetadata: () => ({
+        signedUrl: 'https://api.cloudinary.com/v1_1/demo/raw/download?signature=abc&expires_at=9999999999',
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        ttlSeconds: 300,
+      }),
       getSignedDeliveryUrl: (url: string) => url,
-      downloadFileBuffer: async () => Buffer.from('original-bytes', 'utf8'),
+      downloadFileBuffer: async () => Buffer.from('%PDF-1.4\noriginal-bytes', 'utf8'),
     } as any,
+    malwareScanner: {
+      scan: async () => ({ clean: true, engine: 'mock-scanner', scannedAt: new Date() }),
+    },
     ...overrides,
   };
 
   return { deps, disputeId, storedEvidence, storedDisputes, verifications, activities, orphanCleanups };
 }
 
-test('uploadEvidence computes SHA-256 from original bytes and persists immutable evidence', async () => {
+test('uploadEvidence computes SHA-256 from original bytes and persists immutable private evidence', async () => {
   const { deps, disputeId, storedEvidence, storedDisputes, activities } = createMockDeps();
   const service = createEvidenceService(deps);
-  const file = makeFile('immutable-evidence-payload');
+  const file = makePdfFile('immutable-evidence-payload');
   const expectedHash = createHash('sha256').update(file.buffer).digest('hex');
 
   const result = await service.uploadEvidence(disputeId, file);
 
+  assert.equal(result.hasEvidence, true);
   assert.equal(result.sha256Hash, expectedHash);
+  assert.equal(result.deliveryType, 'authenticated');
+  assert.equal(result.scanStatus, 'CLEAN');
+  assert.equal((result as any).evidenceUrl, undefined);
   assert.equal(computeSha256(file.buffer), expectedHash);
   assert.equal(storedEvidence.get(disputeId).sha256Hash, expectedHash);
-  assert.equal(storedEvidence.get(disputeId).fileName, 'receipt.pdf');
+  assert.equal(storedEvidence.get(disputeId).publicId, 'disputex/evidence/receipt.pdf');
+  assert.equal(storedEvidence.get(disputeId).deliveryType, 'authenticated');
+  assert.equal(storedEvidence.get(disputeId).fileUrl, 'cloudinary://authenticated/raw/disputex/evidence/receipt.pdf');
   assert.equal(storedDisputes.get(disputeId).status, 'UNDER_REVIEW');
-  assert.equal(storedDisputes.get(disputeId).evidenceUrl, result.evidenceUrl);
   assert.equal(activities.length, 1);
   assert.equal(activities[0].action, 'EVIDENCE_UPLOADED');
 });
@@ -123,15 +144,15 @@ test('uploadEvidence computes SHA-256 from original bytes and persists immutable
 test('uploadEvidence rejects duplicate upload when evidence already exists', async () => {
   const { deps, disputeId } = createMockDeps();
   const service = createEvidenceService(deps);
-  await service.uploadEvidence(disputeId, makeFile('first-file'));
+  await service.uploadEvidence(disputeId, makePdfFile('first-file'));
 
   await assert.rejects(
-    () => service.uploadEvidence(disputeId, makeFile('second-file')),
+    () => service.uploadEvidence(disputeId, makePdfFile('second-file')),
     (err: any) => err.statusCode === 403 && err.code === 'EVIDENCE_ALREADY_EXISTS'
   );
 });
 
-test('uploadEvidence cleans up orphan upload and maps P2002 race condition to 403', async () => {
+test('uploadEvidence cleans up private orphan upload and maps P2002 race condition to 403', async () => {
   const { deps, disputeId, orphanCleanups } = createMockDeps({
     prismaClient: {
       $transaction: async () => {
@@ -144,11 +165,12 @@ test('uploadEvidence cleans up orphan upload and maps P2002 race condition to 40
   const service = createEvidenceService(deps);
 
   await assert.rejects(
-    () => service.uploadEvidence(disputeId, makeFile('concurrent-upload')),
+    () => service.uploadEvidence(disputeId, makePdfFile('concurrent-upload')),
     (err: any) => err.statusCode === 403 && err.code === 'EVIDENCE_ALREADY_EXISTS'
   );
   assert.equal(orphanCleanups.length, 1);
   assert.equal(orphanCleanups[0].publicId, 'disputex/evidence/receipt.pdf');
+  assert.equal(orphanCleanups[0].deliveryType, 'authenticated');
 });
 
 test('uploadEvidence cleans up orphan upload on unexpected database persistence failure', async () => {
@@ -161,17 +183,17 @@ test('uploadEvidence cleans up orphan upload on unexpected database persistence 
   });
   const service = createEvidenceService(deps);
 
-  await assert.rejects(() => service.uploadEvidence(disputeId, makeFile('payload')), /DB connection lost/);
+  await assert.rejects(() => service.uploadEvidence(disputeId, makePdfFile('payload')), /DB connection lost/);
   assert.equal(orphanCleanups.length, 1);
 });
 
 test('verifyEvidenceIntegrity returns VERIFIED when stored bytes match SHA-256', async () => {
-  const originalContent = 'authentic-pdf-bytes';
+  const file = makePdfFile('authentic-pdf-bytes');
   const { deps, disputeId, verifications, activities } = createMockDeps();
-  deps.storageSvc.downloadFileBuffer = async () => Buffer.from(originalContent, 'utf8');
+  deps.storageSvc.downloadFileBuffer = async () => file.buffer;
 
   const service = createEvidenceService(deps);
-  await service.uploadEvidence(disputeId, makeFile(originalContent));
+  await service.uploadEvidence(disputeId, file);
   const result = await service.verifyEvidenceIntegrity(disputeId);
 
   assert.equal(result.status, 'VERIFIED');
@@ -183,24 +205,22 @@ test('verifyEvidenceIntegrity returns VERIFIED when stored bytes match SHA-256',
 });
 
 test('verifyEvidenceIntegrity detects tampered bytes, records MISMATCH, and flags activity', async () => {
-  const originalContent = 'authentic-pdf-bytes';
-  const tamperedContent = 'tampered-pdf-bytes';
+  const originalFile = makePdfFile('authentic-pdf-bytes');
+  const tamperedBytes = Buffer.from('%PDF-1.4\ntampered-pdf-bytes', 'utf8');
   const { deps, disputeId, storedEvidence, verifications, activities } = createMockDeps();
-  deps.storageSvc.downloadFileBuffer = async () => Buffer.from(tamperedContent, 'utf8');
+  deps.storageSvc.downloadFileBuffer = async () => tamperedBytes;
 
   const service = createEvidenceService(deps);
-  const uploadResult = await service.uploadEvidence(disputeId, makeFile(originalContent));
+  const uploadResult = await service.uploadEvidence(disputeId, originalFile);
   const verifyResult = await service.verifyEvidenceIntegrity(disputeId);
 
   assert.equal(verifyResult.status, 'MISMATCH');
   assert.equal(verifyResult.verified, false);
   assert.equal(verifyResult.expectedHash, uploadResult.sha256Hash);
-  assert.equal(verifyResult.actualHash, computeSha256(Buffer.from(tamperedContent, 'utf8')));
+  assert.equal(verifyResult.actualHash, computeSha256(tamperedBytes));
   assert.equal(verifications.length, 1);
   assert.equal(verifications[0].outcome, 'MISMATCH');
-  // Original evidence record remains untouched
   assert.equal(storedEvidence.get(disputeId).sha256Hash, uploadResult.sha256Hash);
-  // Mismatch audit activity logged
   assert.equal(activities.filter((a) => a.action === 'EVIDENCE_INTEGRITY_MISMATCH').length, 1);
 });
 
@@ -234,7 +254,7 @@ test('verifyEvidenceIntegrity propagates storage retrieval failure without recor
     throw err;
   };
   const service = createEvidenceService(deps);
-  await service.uploadEvidence(disputeId, makeFile('valid-bytes'));
+  await service.uploadEvidence(disputeId, makePdfFile('valid-bytes'));
 
   await assert.rejects(
     () => service.verifyEvidenceIntegrity(disputeId),
