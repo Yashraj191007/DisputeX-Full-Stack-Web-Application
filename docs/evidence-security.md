@@ -7,7 +7,7 @@ A standard Cloudinary `secure_url` (with default delivery `type: 'upload'`) only
 - Anyone who obtains the URL (from browser history, server/proxy logs, `Referer` headers, or shared links) can download the evidence file indefinitely.
 - Deleting or hiding the link in the frontend UI does not revoke access to a public `upload` asset on Cloudinary.
 
-To enforce true access control, DisputeX uploads all new evidence with `deliveryType: 'private'` (`type: 'private'` in Cloudinary) and serves files **only** via short-lived, backend-signed URLs (`expires_at` = 300 seconds) generated after verifying dispute-level authorization.
+To enforce true access control, DisputeX uploads all new evidence with `deliveryType: 'authenticated'` (`type: 'authenticated'` in Cloudinary, protecting both original assets and derived transformations) and serves files **only** via short-lived, backend-signed URLs (`expires_at` = 300 seconds) generated after verifying dispute-level authorization. Existing `private` assets remain supported via the same signed-URL flow.
 
 ---
 
@@ -18,7 +18,7 @@ To enforce true access control, DisputeX uploads all new evidence with `delivery
    - Validates file size (`<= 5 MB`), declared MIME type, and actual magic-byte signature (`JPEG`, `PNG`, `WebP`, `PDF`).
    - Scans the in-memory `Buffer` with ClamAV (`malwareScannerService.scan`).
    - Computes SHA-256 from original bytes (`computeSha256`).
-   - Uploads to Cloudinary with `type: 'private'` (`resource_type: 'image'` for images, `'raw'` for PDFs).
+   - Uploads to Cloudinary with `type: 'authenticated'` (`resource_type: 'image'` for images, `'raw'` for PDFs) and persists a non-secret `cloudinary://authenticated/<resourceType>/<publicId>` reference rather than a permanent signed `secure_url`.
    - Atomically persists `Evidence` (`publicId`, `resourceType`, `deliveryType`, `format`, `sha256Hash`, `scanStatus`, `scannedAt`) inside `prisma.$transaction`.
    - Upload responses return `{ hasEvidence: true, evidenceId, sha256Hash, deliveryType, scanStatus }` and **never** expose permanent `secure_url` values.
 
@@ -70,8 +70,8 @@ Files with unsupported signatures or mismatched declared `file.mimetype` are rej
 ## 7. Staging Verification Procedure
 
 Before production deployment, verify against a live Cloudinary staging account and ClamAV instance:
-1. Upload a PNG/JPEG and a PDF through `POST /api/evidence/:id/upload` and confirm the Cloudinary dashboard shows `type: private`.
-2. Attempt an unauthenticated `GET` to the asset's raw Cloudinary `secure_url` and confirm Cloudinary denies access (`401`/`403`/`404`).
+1. Upload a PNG/JPEG and a PDF through `POST /api/evidence/:id/upload` and confirm the Cloudinary dashboard shows `type: authenticated`, and that PostgreSQL `Evidence.fileUrl` stores `cloudinary://authenticated/...` with no `/s--` signature.
+2. Attempt an unauthenticated `GET` to the asset's unsigned original URL and unsigned transformed image URL, and confirm Cloudinary denies access (`401`/`403`).
 3. Call `GET /api/evidence/:id` as:
    - An unauthorized merchant → confirm `403 FORBIDDEN`.
    - The owning merchant / `ADMIN` → confirm `200` with a 300-second signed URL that downloads the file.

@@ -4,7 +4,7 @@ import { evidenceRepository } from '../repositories/evidence.repository';
 import { disputeRepository } from '../repositories/dispute.repository';
 import { userRepository } from '../repositories/user.repository';
 import { activityService } from './activity.service';
-import { storageService } from '../storage/storage.service';
+import { storageService, isRestrictedDeliveryType } from '../storage/storage.service';
 import { malwareScannerService, MalwareScanner } from './malware-scanner.service';
 import { validateEvidenceFile } from '../validators/evidence.validator';
 import { authorizeDisputeAccess, AuthUser } from '../middleware/auth.middleware';
@@ -226,7 +226,7 @@ export function createEvidenceService(deps: EvidenceServiceDeps) {
         };
       }
 
-      if (evidence.deliveryType !== 'private' || !evidence.publicId) {
+      if (!isRestrictedDeliveryType(evidence.deliveryType) || !evidence.publicId) {
         return {
           hasEvidence: true,
           isLegacy: true,

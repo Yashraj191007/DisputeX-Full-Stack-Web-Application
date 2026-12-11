@@ -9,6 +9,8 @@ cloudinary.config({
   api_secret: process.env.CLOUDINARY_API_SECRET,
 });
 
+export type RestrictedDeliveryType = 'private' | 'authenticated';
+
 export interface UploadedAssetResult {
   url: string;
   publicId: string;
@@ -31,6 +33,14 @@ export interface SignedUrlResult {
   ttlSeconds: number;
 }
 
+export function isRestrictedDeliveryType(deliveryType?: string | null): deliveryType is RestrictedDeliveryType {
+  return deliveryType === 'private' || deliveryType === 'authenticated';
+}
+
+export function buildAssetReference(deliveryType: string, resourceType: string, publicId: string): string {
+  return `cloudinary://${deliveryType}/${resourceType}/${publicId}`;
+}
+
 function resolveAssetFormat(asset: { format?: string | null; mimeType?: string | null }): string {
   if (asset.format) return asset.format;
   switch (asset.mimeType) {
@@ -49,7 +59,9 @@ function resolveAssetFormat(asset: { format?: string | null; mimeType?: string |
 
 export const storageService = {
   /**
-   * Uploads a file buffer to Cloudinary using `type: 'private'` so assets are never publicly accessible.
+   * Uploads a file buffer to Cloudinary using `type: 'authenticated'` so neither
+   * original files nor derived transformations can be accessed without a signature.
+   * Returns a non-secret canonical `cloudinary://` reference instead of a signed `secure_url`.
    */
   async uploadFileDetailed(
     fileBuffer: Buffer,
@@ -63,7 +75,7 @@ export const storageService = {
           folder: 'disputex/evidence',
           public_id: fileName,
           resource_type: resourceType,
-          type: 'private',
+          type: 'authenticated',
         },
         (error, result) => {
           if (error) {
@@ -73,11 +85,15 @@ export const storageService = {
           if (!result) {
             return reject(new Error('Cloudinary failed to return a result.'));
           }
+          const actualResourceType =
+            (result.resource_type as UploadedAssetResult['resourceType']) || resourceType;
+          const actualDeliveryType =
+            (result.type as UploadedAssetResult['deliveryType']) || 'authenticated';
           resolve({
-            url: result.secure_url,
+            url: buildAssetReference(actualDeliveryType, actualResourceType, result.public_id),
             publicId: result.public_id,
-            resourceType: (result.resource_type as UploadedAssetResult['resourceType']) || resourceType,
-            deliveryType: (result.type as UploadedAssetResult['deliveryType']) || 'private',
+            resourceType: actualResourceType,
+            deliveryType: actualDeliveryType,
             format: result.format || resolveAssetFormat({ mimeType }),
           });
         }
@@ -89,7 +105,7 @@ export const storageService = {
 
   /**
    * Uploads a file buffer directly to Cloudinary via a stream.
-   * Returns the secure HTTPS URL of the uploaded asset.
+   * Returns a non-secret canonical reference for the uploaded asset.
    */
   async uploadFile(fileBuffer: Buffer, fileName: string, mimeType: string): Promise<string> {
     const result = await this.uploadFileDetailed(fileBuffer, fileName, mimeType);
@@ -98,12 +114,12 @@ export const storageService = {
 
   /**
    * Cleans up a newly uploaded orphan asset ONLY when database persistence fails before acceptance.
-   * Passes the exact deliveryType ('private') so Cloudinary removes private orphans properly.
+   * Passes the exact deliveryType ('authenticated' or 'private') so Cloudinary removes orphans properly.
    */
   async cleanupOrphanUpload(
     publicId: string,
     resourceType: string,
-    deliveryType: string = 'private'
+    deliveryType: string = 'authenticated'
   ): Promise<void> {
     if (!publicId) return;
     await cloudinary.uploader.destroy(publicId, {
@@ -114,6 +130,7 @@ export const storageService = {
 
   /**
    * Generates a short-lived signed Cloudinary delivery URL from stored metadata (no URL parsing).
+   * Supports both 'authenticated' and 'private' delivery types.
    */
   getSignedDeliveryUrlFromMetadata(
     asset: SignedDeliveryAsset,
@@ -125,7 +142,7 @@ export const storageService = {
 
     const signedUrl = cloudinary.utils.private_download_url(asset.publicId, format, {
       resource_type: resourceType,
-      type: (asset.deliveryType || 'private') as any,
+      type: (asset.deliveryType || 'authenticated') as any,
       expires_at: expiresAtEpoch,
     });
 
@@ -161,7 +178,7 @@ export const storageService = {
 
   /**
    * Downloads the original untransformed file bytes via a short-lived signed URL
-   * for SHA-256 integrity verification.
+   * for SHA-256 integrity verification. Never fetches `cloudinary://` references directly.
    */
   async downloadFileBuffer(
     target:
@@ -178,11 +195,11 @@ export const storageService = {
     let deliveryUrl: string;
 
     if (typeof target === 'string') {
-      if (!target) {
-        throw new AppError('Evidence file URL is missing.', 400, 'EVIDENCE_URL_MISSING');
+      if (!target || target.startsWith('cloudinary://') || !/^https?:\/\//i.test(target)) {
+        throw new AppError('Evidence file URL is missing or not directly downloadable.', 400, 'EVIDENCE_URL_MISSING');
       }
       deliveryUrl = this.getSignedDeliveryUrl(target);
-    } else if (target.publicId && target.deliveryType === 'private') {
+    } else if (target.publicId && isRestrictedDeliveryType(target.deliveryType)) {
       deliveryUrl = this.getSignedDeliveryUrlFromMetadata({
         publicId: target.publicId,
         resourceType: target.resourceType || (target.mimeType === 'application/pdf' ? 'raw' : 'image'),
@@ -191,8 +208,8 @@ export const storageService = {
         mimeType: target.mimeType,
       }).signedUrl;
     } else {
-      if (!target.fileUrl) {
-        throw new AppError('Evidence file URL is missing.', 400, 'EVIDENCE_URL_MISSING');
+      if (!target.fileUrl || target.fileUrl.startsWith('cloudinary://') || !/^https?:\/\//i.test(target.fileUrl)) {
+        throw new AppError('Evidence file URL is missing or not directly downloadable.', 400, 'EVIDENCE_URL_MISSING');
       }
       deliveryUrl = this.getSignedDeliveryUrl(target.fileUrl);
     }

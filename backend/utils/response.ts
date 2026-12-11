@@ -46,8 +46,11 @@ export const sendError = (
  */
 export const sanitizeDisputeForResponse = <T extends Record<string, any>>(dispute: T) => {
   const { evidenceUrl, evidence, ...rest } = dispute;
-  const hasPrivateEvidence = Boolean(evidence && evidence.deliveryType === 'private');
-  const isLegacyEvidence = Boolean((!evidence && evidenceUrl) || (evidence && evidence.deliveryType !== 'private'));
+  const isRestrictedEvidence = Boolean(
+    evidence && (evidence.deliveryType === 'private' || evidence.deliveryType === 'authenticated')
+  );
+  const hasPrivateEvidence = isRestrictedEvidence;
+  const isLegacyEvidence = Boolean((!evidence && evidenceUrl) || (evidence && !isRestrictedEvidence));
   const hasEvidence = Boolean(evidence || evidenceUrl);
 
   return {

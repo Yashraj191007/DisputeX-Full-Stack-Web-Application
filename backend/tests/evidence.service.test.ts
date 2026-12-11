@@ -92,10 +92,10 @@ function createMockDeps(overrides: Partial<Parameters<typeof createEvidenceServi
     } as any,
     storageSvc: {
       uploadFileDetailed: async () => ({
-        url: 'https://res.cloudinary.com/demo/raw/private/v1/disputex/evidence/receipt.pdf',
+        url: 'cloudinary://authenticated/raw/disputex/evidence/receipt.pdf',
         publicId: 'disputex/evidence/receipt.pdf',
         resourceType: 'raw',
-        deliveryType: 'private',
+        deliveryType: 'authenticated',
         format: 'pdf',
       }),
       cleanupOrphanUpload: async (publicId: string, resourceType: string, deliveryType?: string) => {
@@ -128,13 +128,14 @@ test('uploadEvidence computes SHA-256 from original bytes and persists immutable
 
   assert.equal(result.hasEvidence, true);
   assert.equal(result.sha256Hash, expectedHash);
-  assert.equal(result.deliveryType, 'private');
+  assert.equal(result.deliveryType, 'authenticated');
   assert.equal(result.scanStatus, 'CLEAN');
   assert.equal((result as any).evidenceUrl, undefined);
   assert.equal(computeSha256(file.buffer), expectedHash);
   assert.equal(storedEvidence.get(disputeId).sha256Hash, expectedHash);
   assert.equal(storedEvidence.get(disputeId).publicId, 'disputex/evidence/receipt.pdf');
-  assert.equal(storedEvidence.get(disputeId).deliveryType, 'private');
+  assert.equal(storedEvidence.get(disputeId).deliveryType, 'authenticated');
+  assert.equal(storedEvidence.get(disputeId).fileUrl, 'cloudinary://authenticated/raw/disputex/evidence/receipt.pdf');
   assert.equal(storedDisputes.get(disputeId).status, 'UNDER_REVIEW');
   assert.equal(activities.length, 1);
   assert.equal(activities[0].action, 'EVIDENCE_UPLOADED');
@@ -169,7 +170,7 @@ test('uploadEvidence cleans up private orphan upload and maps P2002 race conditi
   );
   assert.equal(orphanCleanups.length, 1);
   assert.equal(orphanCleanups[0].publicId, 'disputex/evidence/receipt.pdf');
-  assert.equal(orphanCleanups[0].deliveryType, 'private');
+  assert.equal(orphanCleanups[0].deliveryType, 'authenticated');
 });
 
 test('uploadEvidence cleans up orphan upload on unexpected database persistence failure', async () => {
