@@ -44,7 +44,13 @@ export const getMerchantById = async (req: Request, res: Response, next: NextFun
     const merchant = await prisma.merchant.findUnique({
       where: { id: req.params.id as string },
       include: {
-        disputes: { orderBy: { createdAt: 'desc' }, take: 10 },
+        disputes: {
+          orderBy: { createdAt: 'desc' },
+          take: 10,
+          include: {
+            evidence: { select: { id: true, deliveryType: true, scanStatus: true, createdAt: true } },
+          },
+        },
         _count: { select: { disputes: true, notifications: true } },
       },
     });

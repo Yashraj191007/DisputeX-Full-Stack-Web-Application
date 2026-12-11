@@ -72,7 +72,7 @@ export function createEvidenceService(deps: EvidenceServiceDeps) {
   return {
     /**
      * Authorizes user, validates file magic bytes & size, scans for malware,
-     * computes SHA-256, uploads as Cloudinary `private`, and persists immutable Evidence.
+     * computes SHA-256, uploads as Cloudinary `authenticated`, and persists immutable Evidence.
      * Never returns a permanent Cloudinary URL.
      */
     async uploadEvidence(
@@ -271,7 +271,7 @@ export function createEvidenceService(deps: EvidenceServiceDeps) {
     },
 
     /**
-     * Re-downloads the stored evidence bytes (via signed private URL when private),
+     * Re-downloads the stored evidence bytes (via short-lived signed URL when restricted),
      * recomputes SHA-256, compares against Evidence.sha256Hash, and records EvidenceVerification.
      */
     async verifyEvidenceIntegrity(

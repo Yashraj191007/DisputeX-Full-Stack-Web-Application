@@ -61,7 +61,7 @@ Files with unsupported signatures or mismatched declared `file.mimetype` are rej
 
 ## 6. Legacy Evidence Limitations
 
-- Pre-Task-2 disputes with `Dispute.evidenceUrl` (or `Evidence.deliveryType !== 'private'`) were uploaded to Cloudinary with public `upload` delivery.
+- Pre-Task-2 disputes with `Dispute.evidenceUrl` (or `Evidence.deliveryType` other than `'authenticated'` / `'private'`) were uploaded to Cloudinary with public `upload` delivery.
 - Applying Task 2 code does **not** retroactively make old Cloudinary assets private.
 - To prevent leaking legacy public URLs, `GET /api/evidence/:id` returns `evidenceUrl: null` with `isLegacy: true` and dispute responses omit `evidenceUrl`, marking those records as requiring secure migration.
 

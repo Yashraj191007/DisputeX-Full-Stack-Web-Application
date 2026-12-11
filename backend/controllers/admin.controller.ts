@@ -27,7 +27,10 @@ export const getAdminStats = async (req: Request, res: Response, next: NextFunct
       prisma.dispute.findMany({
         take: 5,
         orderBy: { createdAt: 'desc' },
-        include: { merchant: true },
+        include: {
+          merchant: true,
+          evidence: { select: { id: true, deliveryType: true, scanStatus: true, createdAt: true } },
+        },
       }),
       prisma.activity.findMany({
         take: 10,
@@ -205,7 +208,8 @@ export const globalSearchAdmin = async (req: Request, res: Response, next: NextF
         take: 5,
         orderBy: { createdAt: 'desc' },
         include: {
-          merchant: { select: { id: true, name: true, contactEmail: true } }
+          merchant: { select: { id: true, name: true, contactEmail: true } },
+          evidence: { select: { id: true, deliveryType: true, scanStatus: true, createdAt: true } },
         }
       }),
       prisma.merchant.findMany({
