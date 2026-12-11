@@ -109,6 +109,8 @@ async function withServer(app: express.Express, fn: (baseUrl: string) => Promise
 
 test('secondary dispute controllers include evidence delivery metadata without leaking storage URLs', async (t) => {
   const origDisputeCount = prisma.dispute.count;
+  const origDisputeGroupBy = prisma.dispute.groupBy;
+  const origQueryRaw = prisma.$queryRaw;
   const origDisputeFindMany = prisma.dispute.findMany;
   const origMerchantCount = prisma.merchant.count;
   const origMerchantFindMany = prisma.merchant.findMany;
@@ -118,6 +120,8 @@ test('secondary dispute controllers include evidence delivery metadata without l
 
   t.after(() => {
     prisma.dispute.count = origDisputeCount;
+    prisma.dispute.groupBy = origDisputeGroupBy;
+    prisma.$queryRaw = origQueryRaw;
     prisma.dispute.findMany = origDisputeFindMany;
     prisma.merchant.count = origMerchantCount;
     prisma.merchant.findMany = origMerchantFindMany;
@@ -136,12 +140,11 @@ test('secondary dispute controllers include evidence delivery metadata without l
   await t.test('getAdminStats includes minimal evidence metadata and preserves legacy vs authenticated flags', async () => {
     let recentQueryArgs: any = null;
     (prisma.dispute as any).count = async () => 3;
+    (prisma.dispute as any).groupBy = async () => [{ status: 'OPEN', _count: { _all: 3 } }];
+    (prisma as any).$queryRaw = async () => [{ day: new Date(), count: 3 }];
     (prisma.merchant as any).count = async () => 1;
     (prisma.activity as any).findMany = async () => [];
     (prisma.dispute as any).findMany = async (args: any) => {
-      if (args?.select?.createdAt) {
-        return [{ createdAt: new Date() }];
-      }
       recentQueryArgs = args;
       return makeDisputeFixtures();
     };

@@ -103,6 +103,14 @@ export function createEvidenceService(deps: EvidenceServiceDeps) {
         );
       }
 
+      if (dispute.status === 'WON' || dispute.status === 'LOST') {
+        throw new AppError(
+          `Cannot upload evidence for a dispute in terminal status ${dispute.status}.`,
+          409,
+          'INVALID_STATUS_TRANSITION'
+        );
+      }
+
       // Scan original bytes BEFORE Cloudinary upload or DB persistence
       const scanResult = await deps.malwareScanner.scan(file.buffer, file.originalname);
       if (!scanResult.clean) {
@@ -143,10 +151,25 @@ export function createEvidenceService(deps: EvidenceServiceDeps) {
             tx
           );
 
-          await tx.dispute.update({
-            where: { id: disputeId },
-            data: { evidenceUrl: uploaded.url, status: 'UNDER_REVIEW' },
-          });
+          const nextStatus = dispute.status === 'OPEN' ? 'UNDER_REVIEW' : dispute.status;
+          if (typeof tx.dispute?.updateMany === 'function') {
+            const updatedDisputes = await tx.dispute.updateMany({
+              where: { id: disputeId, status: dispute.status },
+              data: { evidenceUrl: uploaded.url, status: nextStatus },
+            });
+            if (updatedDisputes.count === 0) {
+              throw new AppError(
+                'Dispute status changed concurrently during evidence upload.',
+                409,
+                'CONCURRENT_STATE_CHANGE'
+              );
+            }
+          } else {
+            await tx.dispute.update({
+              where: { id: disputeId },
+              data: { evidenceUrl: uploaded.url, status: nextStatus },
+            });
+          }
 
           await tx.activity.create({
             data: {
