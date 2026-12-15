@@ -11,6 +11,11 @@ test(
   'PostgreSQL immutability triggers enforce update refusal, deletion refusal, and tamper detection',
   { skip: !TEST_DATABASE_URL ? 'TEST_DATABASE_URL is not set; skipping PostgreSQL trigger integration tests.' : false },
   async (t) => {
+    if (process.env.DATABASE_URL && TEST_DATABASE_URL === process.env.DATABASE_URL) {
+      throw new Error(
+        'Safety guard triggered: TEST_DATABASE_URL must be a dedicated test database and must not equal DATABASE_URL.'
+      );
+    }
     const { Pool } = require('pg');
     const pool = new Pool({ connectionString: TEST_DATABASE_URL });
     const schemaName = `test_immutable_evidence_${Date.now()}`;
@@ -192,7 +197,14 @@ test(
         assert.equal(verRes.rows[0].outcome, 'VERIFIED');
         assert.equal(verRes.rows[1].outcome, 'MISMATCH');
 
-        // Verification records are also immutable
+        // Verification records are also immutable (both UPDATE and DELETE refused by trigger)
+        await assert.rejects(
+          () =>
+            client.query(`UPDATE "EvidenceVerification" SET "outcome" = 'VERIFIED' WHERE "id" = $1`, [
+              verRes.rows[1].id,
+            ]),
+          (err: any) => err.code === '23001' && /immutable/i.test(err.message)
+        );
         await assert.rejects(
           () => client.query(`DELETE FROM "EvidenceVerification" WHERE "id" = $1`, [verRes.rows[1].id]),
           (err: any) => err.code === '23001' && /immutable/i.test(err.message)
