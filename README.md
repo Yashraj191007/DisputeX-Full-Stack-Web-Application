@@ -1,341 +1,234 @@
 # DisputeX
 
-**A Full-Stack Dispute Management Platform for Merchants and Administrators**
+**A Full-Stack Dispute Management Platform with Secure Evidence Workflows**
 
-DisputeX is a web-based dispute management platform designed to simplify payment dispute handling, evidence submission, and case tracking. It provides merchants with tools to manage disputes and submit supporting documents, while administrators get a centralized dashboard to monitor dispute activity, merchants, notifications, and escalations.
+DisputeX is a dispute management application for merchants and administrators. It supports dispute creation and tracking, evidence submission, role-based access, activity history, notifications, and automated deadline workflows.
 
 <p align="center">
   <a href="https://s116-0726-brainrot-full-stack-with.vercel.app/"><strong>Live Application</strong></a>
   ·
-  <a href="https://github.com/Yashraj191007/S116-0726-Brainrot-Full-Stack-with-Nextjs-and-Cloudinary-DisputeX"><strong>GitHub Repository</strong></a>
+  <a href="https://github.com/Yashraj191007/DisputeX-Full-Stack-Web-Application"><strong>GitHub Repository</strong></a>
 </p>
 
 ---
 
 ## Overview
 
-Managing payment disputes requires merchants to collect evidence, monitor deadlines, and track case progress. DisputeX brings these workflows together in a single platform.
-
-The application provides separate experiences for merchants and administrators, supported by a REST API, PostgreSQL database, and cloud-based file storage.
+DisputeX separates merchant and administrator workflows while providing a TypeScript REST API backed by PostgreSQL. Its evidence workflow is designed around integrity and auditability: uploaded files are validated and scanned, stored using Cloudinary, hashed with SHA-256, and represented by immutable database records.
 
 ## Key Features
 
-- **Role-Based Access:** Separate merchant and administrator experiences.
-- **Authentication:** Secure registration and login using JWT-based authentication.
-- **Dispute Management:** Create, view, and track disputes throughout their lifecycle.
-- **Evidence Upload:** Upload supporting PDF and image files using Cloudinary storage.
-- **Activity Tracking:** Maintain a timeline of important dispute actions and status changes.
-- **Admin Dashboard:** Monitor dispute statistics, merchant counts, recent cases, and activity.
-- **Notifications:** View notifications and manage their read status.
-- **Automated Workflows:** Scheduled reminder and escalation jobs for dispute deadlines.
-- **Input Validation:** Validate incoming API requests and handle errors centrally.
+- **Authentication and Authorization:** JWT authentication, password hashing, and role-based access for merchants and administrators.
+- **Dispute Lifecycle Management:** Create, retrieve, and track disputes through defined statuses.
+- **Evidence Upload Security:** File type, size, and content validation, with malware scanning before persistence.
+- **Evidence Integrity:** SHA-256 hashing at upload and hash recomputation during verification.
+- **Database-Enforced Immutability:** PostgreSQL triggers reject UPDATE and DELETE operations on evidence and evidence-verification records.
+- **Private Evidence Access:** Evidence is delivered through controlled, short-lived signed access.
+- **Audit History:** Evidence verification outcomes and dispute activity are recorded.
+- **Admin Dashboard:** Dispute, merchant, and activity statistics with administrative search.
+- **Notifications and Scheduled Workflows:** Reminder and escalation jobs for dispute deadlines.
+- **Input Validation and Error Handling:** Validated request payloads and centralized API error handling.
 
 ## Technology Stack
 
 | Layer | Technologies |
 |---|---|
 | Frontend | Next.js 16, React 19, TypeScript |
-| Styling | Tailwind CSS 4, shadcn/ui |
-| UI Components | Lucide React |
-| Data Visualization | Recharts |
-| Backend | Node.js, Express.js, TypeScript |
+| Styling and UI | Tailwind CSS 4, shadcn/ui, Lucide React |
+| Backend | Node.js, Express, TypeScript |
 | Database | PostgreSQL |
 | ORM | Prisma |
 | Authentication | JWT, bcryptjs |
-| File Storage | Cloudinary |
+| Validation | Zod |
+| Evidence Storage | Cloudinary |
+| File Security | File signature validation, malware scanning |
+| Integrity | Node.js crypto, SHA-256 |
 | Background Jobs | node-cron |
-| API Communication | Axios |
-| Frontend Deployment | Vercel |
+| Testing | Node.js test runner, TypeScript tests, PostgreSQL integration tests |
+| Frontend Hosting | Vercel |
 
-## Project Architecture
+## Architecture
 
-The repository follows a modular full-stack architecture with separate frontend and backend applications.
+The repository separates the Next.js frontend and Express backend. The backend uses a layered structure.
 
 ```text
 DisputeX/
-│
 ├── frontend/
-│   ├── app/
-│   │   ├── admin/           # Admin dashboard and management
-│   │   ├── dashboard/       # Merchant dashboard
-│   │   ├── disputes/        # Dispute listing and details
-│   │   ├── evidence/        # Evidence upload and history
-│   │   ├── notifications/   # Notifications
-│   │   ├── profile/         # User profile
-│   │   └── settings/        # Application settings
-│   │
+│   ├── app/                 # Next.js routes and pages
 │   ├── components/          # Reusable UI components
 │   ├── features/            # Feature-specific modules
 │   ├── hooks/               # Custom React hooks
-│   ├── services/            # API service functions
-│   ├── lib/                 # Shared utilities and API client
-│   └── types/               # TypeScript definitions
-│
+│   ├── services/            # Frontend API services
+│   └── types/               # Frontend TypeScript types
 ├── backend/
-│   ├── config/              # Application configuration
-│   ├── controllers/         # Request handlers
-│   ├── jobs/                # Reminder and escalation jobs
-│   ├── middleware/          # Authentication and validation
-│   ├── prisma/              # Database schema and configuration
-│   ├── repositories/        # Database access layer
+│   ├── controllers/         # HTTP request handlers
+│   ├── jobs/                # Scheduled reminder and escalation jobs
+│   ├── middleware/          # Authentication, validation, error handling
+│   ├── prisma/
+│   │   └── migrations/      # Versioned PostgreSQL migrations
+│   ├── repositories/        # Database access
 │   ├── routes/              # REST API routes
-│   ├── services/            # Business logic
-│   ├── storage/             # File storage integration
-│   ├── validators/          # Request validation
-│   └── server.ts            # Backend entry point
-│
-├── database/                # Database schemas and scripts
-├── docs/                    # Technical documentation
-├── tests/                   # Test scaffolding
-├── package.json
+│   ├── services/            # Business logic and evidence verification
+│   ├── storage/             # Cloudinary integration
+│   ├── tests/               # Unit, API, security and DB integration tests
+│   └── validators/          # Request and file validation
+├── database/
+├── docs/
 └── README.md
 ```
 
-## Core Functionalities
+## Evidence Integrity and Security
 
-### 1. Authentication and Authorization
+Evidence is treated as an immutable record after successful submission.
 
-- Merchant and administrator registration and login.
-- Password hashing using bcryptjs.
-- JWT-based authentication.
-- Protected API routes using authentication middleware.
+1. The upload is checked for permitted file type, size, and file-signature consistency.
+2. Malware scanning runs before the evidence is persisted.
+3. The file is uploaded to Cloudinary and a SHA-256 digest is calculated from its bytes.
+4. Evidence metadata and the digest are stored in the PostgreSQL `Evidence` table.
+5. PostgreSQL triggers reject UPDATE and DELETE operations on `Evidence` and `EvidenceVerification`.
+6. The verification endpoint retrieves the stored file, recomputes its digest, compares it with the original digest, and records the verification outcome.
 
-### 2. Dispute Management
+The `EvidenceVerification` table preserves verification attempts and outcomes, including mismatches. Legacy evidence without a stored original digest is treated as unverified rather than assigned an invented hash.
 
-Disputes can be created, retrieved, and updated through the backend API.
+## Dispute Lifecycle
 
-Each dispute maintains information such as:
-
-- Dispute amount and currency.
-- Dispute reason.
-- Merchant association.
-- Current dispute status.
-- Supporting evidence URL.
-- Creation and update timestamps.
-
-### 3. Evidence Management
-
-- Upload supporting documents and images.
-- Validate file types and file sizes.
-- Store uploaded evidence through Cloudinary.
-- Associate evidence with the relevant dispute.
-- Maintain activity records when evidence is submitted.
-
-### 4. Dispute Lifecycle
-
-DisputeX supports the following dispute statuses:
-
-| Status | Description |
+| Status | Meaning |
 |---|---|
-| OPEN | Newly created dispute awaiting action. |
-| UNDER_REVIEW | Evidence has been submitted for review. |
-| ESCALATED | Dispute has passed its response deadline. |
-| WON | Dispute resolved in the merchant's favour. |
-| LOST | Dispute resolved against the merchant. |
+| `OPEN` | Newly created dispute |
+| `UNDER_REVIEW` | Dispute is being reviewed |
+| `ESCALATED` | Dispute passed its response deadline |
+| `WON` | Resolved in the merchant's favour |
+| `LOST` | Resolved against the merchant |
 
-### 5. Admin Dashboard
+## API Overview
 
-Administrators can access an overview of:
+The backend exposes REST endpoints under `/api`.
 
-- Total disputes.
-- Open and escalated disputes.
-- Won and lost disputes.
-- Total registered merchants.
-- Recent disputes.
-- Recent activity.
-- Dispute activity statistics.
+| Module | Route Prefix | Purpose |
+|---|---|---|
+| Authentication | `/api/auth` | Registration and login |
+| Merchants | `/api/merchants` | Merchant operations |
+| Disputes | `/api/disputes` | Dispute management |
+| Evidence | `/api/evidence` | Upload, access, and integrity verification |
+| Notifications | `/api/notifications` | Notification management |
+| Administration | `/api/admin` | Administrative operations and statistics |
 
-### 6. Notifications and Automated Jobs
+The backend health endpoint is `GET /api/health`.
 
-The backend includes scheduled jobs using node-cron.
+## Testing and Quality
 
-- **Reminder Job:** Generates reminders for open disputes approaching their response deadline.
-- **Escalation Job:** Escalates eligible open disputes after the seven-day response period.
-- **Activity Logging:** Records important dispute workflow events.
+The backend test suite uses Node.js's built-in test runner.
 
----
+The documented QA run in [backend/TESTING_REPORT.md](backend/TESTING_REPORT.md) reports:
+
+- **49 tests passed, 0 failed, 0 skipped** with a dedicated PostgreSQL test database configured.
+- PostgreSQL integration tests for evidence UPDATE/DELETE refusal and tamper detection.
+- API authorization tests for unauthenticated and cross-merchant access.
+- Upload validation and malware-scanner tests.
+- Input validation, sanitization, dispute workflow, and error-handling tests.
+- Reported coverage: **77.94% lines, 79.87% branches, and 68.22% functions**.
+
+The PostgreSQL integration tests require a dedicated `TEST_DATABASE_URL`. It must not point to the production database.
 
 ## Getting Started
 
-Follow these steps to run DisputeX locally.
-
 ### Prerequisites
 
-Make sure you have installed:
-
-- Node.js (LTS recommended)
-- npm
+- Node.js and npm
 - PostgreSQL
 - Cloudinary account
+- Git
 
-### 1. Clone the Repository
-
-```bash
-git clone https://github.com/Yashraj191007/S116-0726-Brainrot-Full-Stack-with-Nextjs-and-Cloudinary-DisputeX.git
-
-cd S116-0726-Brainrot-Full-Stack-with-Nextjs-and-Cloudinary-DisputeX
-```
-
-### 2. Install Dependencies
-
-From the project root:
+### 1. Clone and Install
 
 ```bash
+git clone https://github.com/Yashraj191007/DisputeX-Full-Stack-Web-Application.git
+cd DisputeX-Full-Stack-Web-Application
 npm install
 ```
 
-### 3. Configure Environment Variables
+### 2. Configure Environment Variables
 
-Create a `.env` file inside the `backend/` directory.
+Create `backend/.env`:
 
 ```env
 NODE_ENV=development
 PORT=8000
-
 DATABASE_URL="your_postgresql_connection_string"
-
-JWT_SECRET="your_secure_jwt_secret"
+JWT_SECRET="your_long_random_secret"
 JWT_EXPIRES_IN=1d
-
 FRONTEND_URL=http://localhost:3000
-
 CLOUDINARY_CLOUD_NAME="your_cloud_name"
 CLOUDINARY_API_KEY="your_api_key"
 CLOUDINARY_API_SECRET="your_api_secret"
 ```
 
-Create a `.env.local` file inside the `frontend/` directory.
+Create `frontend/.env.local`:
 
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:8000/api
 ```
 
-**Important:** Replace the placeholder values with your actual credentials. Never commit environment files, database credentials, API keys, or secrets to GitHub.
+Use real credentials only in local environment files or your hosting provider's secret manager. Never commit secrets.
 
-### 4. Configure the Database
+### 3. Apply Database Migrations
 
-Navigate to the backend directory:
+From the backend directory:
 
 ```bash
 cd backend
-```
-
-Generate the Prisma Client:
-
-```bash
 npx prisma generate
+npx prisma migrate deploy
 ```
 
-Synchronize the Prisma schema with your PostgreSQL database:
+### 4. Start the Backend
 
-```bash
-npx prisma db push
-```
-
-### 5. Run the Backend
-
-From the `backend/` directory:
+From `backend/`:
 
 ```bash
 npm run dev
 ```
 
-The backend runs at:
+The backend listens on the configured `PORT` (8000 in the example).
 
-```text
-http://localhost:8000
-```
+### 5. Start the Frontend
 
-### 6. Run the Frontend
-
-Open another terminal and navigate to the frontend directory:
+In another terminal:
 
 ```bash
 cd frontend
 npm run dev
 ```
 
-Open the application:
+Open http://localhost:3000.
 
-```text
-http://localhost:3000
+### 6. Run Backend Tests
+
+From `backend/`:
+
+```bash
+npm test
 ```
 
----
-
-## API Overview
-
-The backend exposes RESTful API endpoints under the `/api` prefix.
-
-| Module | Endpoint | Description |
-|---|---|---|
-| Authentication | `/api/auth` | Registration, login, and user details |
-| Merchants | `/api/merchants` | Merchant operations |
-| Disputes | `/api/disputes` | Dispute creation and management |
-| Evidence | `/api/evidence` | Evidence upload and retrieval |
-| Notifications | `/api/notifications` | Notification management |
-| Administration | `/api/admin` | Administrative operations and statistics |
-
-### Health Check
-
-The backend also provides a health-check endpoint:
-
-```http
-GET /health
-```
-
----
+To execute PostgreSQL integration tests, configure a separate `TEST_DATABASE_URL` for a disposable test database.
 
 ## Deployment
 
-The frontend is deployed using Vercel.
+The frontend is deployed on Vercel:
 
-**Live Application:**  
 https://s116-0726-brainrot-full-stack-with.vercel.app/
 
-For a complete deployment, the backend must also be hosted as an API service and connected to a PostgreSQL database and Cloudinary account.
+A complete deployment also requires a separately hosted backend, PostgreSQL database, Cloudinary credentials, and matching frontend/backend origin configuration.
 
-Configure the deployed backend URL in the frontend environment:
+Set `NEXT_PUBLIC_API_URL` to the deployed backend API URL and configure the backend environment variables in the hosting platform.
 
-```env
-NEXT_PUBLIC_API_URL=your_deployed_backend_api_url
-```
+## Further Documentation
 
-Configure the required database, authentication, and Cloudinary environment variables in the backend hosting provider.
-
----
-
-## Documentation
-
-Additional technical documentation is available in the `docs/` directory.
-
-- [Frontend Documentation](docs/frontend.md)
-- [Backend Documentation](docs/backend.md)
-- [API Documentation](docs/api.md)
-- [Architecture Documentation](docs/architecture.md)
-- [Database Documentation](docs/database.md)
-- [Development Guide](docs/development-guide.md)
-
----
-
-## Testing
-
-The repository includes initial test scaffolding under the `tests/` directory.
-
-Automated test coverage and a configured backend test runner are areas for further development.
-
-## Future Improvements
-
-- Advanced dispute analytics and reporting.
-- More granular role-based permissions.
-- Comprehensive automated testing.
-- Improved audit and compliance reporting.
-- Enhanced notification delivery.
-- Expanded dispute workflow automation.
+See the `docs/` directory for frontend, backend, API, architecture, database, and development documentation.
 
 ---
 
 <p align="center">
-  <strong>DisputeX</strong><br/>
-  Simplifying dispute management through technology.
+<strong>DisputeX</strong><br/>
+Reliable dispute workflows with evidence integrity at the core.
 </p>
