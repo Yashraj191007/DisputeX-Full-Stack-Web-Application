@@ -8,6 +8,7 @@ declare module '@prisma/client' {
     constructor(options?: any);
     $connect(): Promise<void>;
     $disconnect(): Promise<void>;
+    $queryRaw<T = unknown>(query: TemplateStringsArray | any, ...values: any[]): Promise<T>;
     $transaction<T>(fn: (tx: any) => Promise<T>): Promise<T>;
     user: any;
     merchant: any;

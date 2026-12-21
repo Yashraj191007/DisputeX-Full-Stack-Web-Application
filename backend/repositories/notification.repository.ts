@@ -1,4 +1,5 @@
 import prisma from '../utils/prisma';
+import { BACKEND_CONSTANTS } from '../utils/constants';
 
 export const notificationRepository = {
   async create(data: {
@@ -10,13 +11,19 @@ export const notificationRepository = {
     return prisma.notification.create({ data });
   },
 
-  async findByMerchant(merchantId?: string, isRead?: boolean) {
+  async findByMerchant(
+    merchantId?: string,
+    isRead?: boolean,
+    pagination: { skip?: number; take?: number } = {}
+  ) {
     const where: any = {};
     if (merchantId && merchantId !== '00000000-0000-0000-0000-000000000000') where.merchantId = merchantId;
     if (isRead !== undefined) where.isRead = isRead;
     return prisma.notification.findMany({
       where,
       orderBy: { createdAt: 'desc' },
+      skip: pagination.skip ?? 0,
+      take: pagination.take ?? BACKEND_CONSTANTS.MAX_PAGE_SIZE,
     });
   },
 

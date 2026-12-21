@@ -13,8 +13,6 @@ import notificationRoutes from './routes/notification.routes';
 import evidenceRoutes from './routes/evidence.routes';
 import adminRoutes from './routes/admin.routes';
 
-import { initScheduler } from './jobs/scheduler';
-
 const app: Express = express();
 
 // ── Security & Parsing Middleware ─────────────────────────────────────────────
@@ -51,8 +49,5 @@ app.use((_req: Request, res: Response) => {
 
 // ── Global Error Handler (MUST be last) ──────────────────────────────────────
 app.use(errorMiddleware);
-
-// ── Background Jobs ───────────────────────────────────────────────────────────
-initScheduler();
 
 export default app;

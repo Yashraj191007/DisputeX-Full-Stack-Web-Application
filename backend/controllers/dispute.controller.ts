@@ -52,7 +52,10 @@ export const disputeController = {
         filters.merchantId = merchantId as string;
       }
 
-      if (status && VALID_STATUSES.includes(status as AppDisputeStatus)) {
+      if (status !== undefined && status !== '') {
+        if (!VALID_STATUSES.includes(status as AppDisputeStatus)) {
+          throw new AppError('Invalid status value.', 400, 'INVALID_STATUS');
+        }
         filters.status = status as AppDisputeStatus;
       }
 
@@ -93,7 +96,11 @@ export const disputeController = {
       if (!VALID_STATUSES.includes(status as AppDisputeStatus)) {
         throw new AppError('Invalid status value.', 400, 'INVALID_STATUS');
       }
-      const dispute = await disputeService.updateDisputeStatus(req.params['id'] as string, status as AppDisputeStatus);
+      const dispute = await disputeService.updateDisputeStatus(
+        req.params['id'] as string,
+        status as AppDisputeStatus,
+        req.user
+      );
       return sendSuccess(res, 200, {
         message: 'Dispute status updated.',
         data: { dispute: sanitizeDisputeForResponse(dispute) },

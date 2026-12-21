@@ -24,21 +24,29 @@ model Merchant {
   notifications Notification[]
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
+
+  @@index([contactEmail])
 }
 
 model Dispute {
-  id          String        @id @default(uuid())
-  merchantId  String
-  merchant    Merchant      @relation(fields: [merchantId], references: [id])
-  amount      Float
-  currency    String        @default("USD")
-  reason      String
-  status      DisputeStatus @default(OPEN)
-  evidenceUrl String?
-  evidence    Evidence?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-  activities  Activity[]
+  id             String        @id @default(uuid())
+  merchantId     String
+  merchant       Merchant      @relation(fields: [merchantId], references: [id])
+  amount         Float
+  currency       String        @default("USD")
+  reason         String
+  status         DisputeStatus @default(OPEN)
+  evidenceUrl    String?
+  evidence       Evidence?
+  lastRemindedAt DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  activities     Activity[]
+
+  @@index([status, createdAt])
+  @@index([merchantId, createdAt])
+  @@index([createdAt])
+  @@index([status, lastRemindedAt, createdAt])
 }
 
 model Evidence {
@@ -79,6 +87,8 @@ model Notification {
   description String
   isRead      Boolean  @default(false)
   createdAt   DateTime @default(now())
+
+  @@index([merchantId, isRead, createdAt])
 }
 
 model Activity {
@@ -88,6 +98,8 @@ model Activity {
   action      String
   description String
   createdAt   DateTime @default(now())
+
+  @@index([disputeId, createdAt])
 }
 
 enum Role {
